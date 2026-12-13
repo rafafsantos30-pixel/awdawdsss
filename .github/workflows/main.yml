@@ -1,0 +1,64 @@
+name: REDLINE Performance - Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: ""
+
+      - name: Extrair ZIP do REDLINE
+        shell: powershell
+        run: |
+          $zip = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "REDLINE-Performance*.zip" -File |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+
+          if (-not $zip) {
+            throw "Nenhum ZIP REDLINE-Performance encontrado na raiz do repositório."
+          }
+
+          Write-Host "ZIP encontrado: $($zip.Name)"
+
+          $destination = Join-Path $env:RUNNER_TEMP "REDLINE-SOURCE"
+
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $destination -Force
+
+          $projectPath = Join-Path $destination "optimax-desktop"
+
+          if (-not (Test-Path (Join-Path $projectPath "package.json"))) {
+            throw "Não foi encontrado optimax-desktop/package.json dentro do ZIP."
+          }
+
+          Write-Host "Projeto encontrado: $projectPath"
+
+      - name: Instalar dependências
+        working-directory: ${{ runner.temp }}/REDLINE-SOURCE/optimax-desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Gerar aplicativo Windows
+        working-directory: ${{ runner.temp }}/REDLINE-SOURCE/optimax-desktop
+        run: npm run dist:win
+
+      - name: Disponibilizar instalador EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: REDLINE-Performance-Windows
+          path: ${{ runner.temp }}/REDLINE-SOURCE/optimax-desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 30
